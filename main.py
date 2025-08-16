@@ -25,52 +25,53 @@ class Vec2:
     def array(self):
         return (self.x, self.y)
 
+import math
+
+# Tunables
+G   = 1.0    # gravitational constant (tune for your world)
+EPS = 1e-2   # softening length to avoid infinite force at r ≈ 0
+
 class PhysicsBody:
-    def __init__(self, pos = Vec2(0, 0), dir = 0, velocity = 0, mass = 1):
-        self.pos = pos
-        self.dir = dir
-        self.velocity = velocity
+    def __init__(self, pos=Vec2(0, 0), vel=Vec2(0, 0), mass=1000):
+        self.pos = pos   # Vec2(x, y)
+        self.vel = vel   # Vec2(vx, vy)
         self.mass = mass
+
+    def _gravity_accel(self, bodies):
+        """Return (ax, ay): net gravitational acceleration from all other bodies."""
+        ax = ay = 0.0
+        for other in bodies:
+            if other is self:
+                continue
+            dx = other.pos.x - self.pos.x
+            dy = other.pos.y - self.pos.y
+            r2 = dx*dx + dy*dy + EPS*EPS
+            inv_r3 = 1.0 / (r2 * math.sqrt(r2))   # = 1 / r^3
+            s = G * other.mass * inv_r3
+            ax += s * dx
+            ay += s * dy
+        return ax, ay
     
-    def tick(self, bodies = []):
-        angle_rad = math.radians(self.dir)
-        self.pos.x += math.cos(angle_rad) * self.velocity
-        self.pos.y += math.sin(angle_rad) * self.velocity
+    def calculate_vel(self, bodies = None, dt=1.0):
+        if bodies is None:
+            bodies = []
+
+        ax, ay = self._gravity_accel(bodies)
+
+        self.vel.x += ax * dt
+        self.vel.y += ay * dt
+
+    def tick(self, dt=1.0):
+        self.pos.x += self.vel.x * dt
+        self.pos.y += self.vel.y * dt
+
+        if self.pos.x > WIDTH:  self.pos.x = 0
+        if self.pos.x < 0:      self.pos.x = WIDTH
+        if self.pos.y > HEIGHT: self.pos.y = 0
+        if self.pos.y < 0:      self.pos.y = HEIGHT
         
-        max_force_distance = 500
-        max_gravity_force = 8
-        
-        ax, ay = self.pos.x, self.pos.y
-        
-        for body in bodies:
-            dist = math.dist((body.pos.x, body.pos.y), (self.pos.x, self.pos.y))
-            if dist > max_force_distance:
-                pull = 0
-            else:
-                pull = (max_force_distance - dist) / (max_force_distance * max_gravity_force)
-            
-            ax = ax + (body.pos.x - ax) * pull
-            ay = ay + (body.pos.y - ay) * pull
-            
-            
-        # TEMP
-        pygame.draw.circle(window, Colors.BLUE, (ax, ay), self.mass)
-        self.pos.x = ax
-        self.pos.y = ay
-        return f"{ax} {ay}"
-        
-        # loop around the screen
-        if self.pos.x > WIDTH:
-            self.pos.x = 0
-        if self.pos.x < 0:
-            self.pos.x = WIDTH
-        
-        if self.pos.y > HEIGHT:
-            self.pos.y = 0
-        if self.pos.y < 0:
-            self.pos.y = HEIGHT
-        
-        #print(f"{self.pos.x} {self.pos.y}")
+        return f"{self.vel.x} {self.vel.y}"
+
 
 class DisplayObject:
     def __init__(self, body = PhysicsBody(), color = Colors.WHITE):
@@ -83,14 +84,22 @@ class DisplayObject:
 class Scene:
     def __init__(self):
         self.objects : list[DisplayObject] = []
+        
+        self.biggest_mass = 0
     
     def tick(self):
+        self.biggest_mass = 0
         bodies = []
         for object in self.objects:
             bodies.append(object.body)
+            if object.body.mass > self.biggest_mass:
+                 self.biggest_mass = object.body.mass
+            
+        for object in self.objects:
+            object.body.calculate_vel(bodies)
         
         for object in self.objects:
-            debug = object.body.tick(bodies)
+            debug = object.body.tick()
             if debug:
                 window.blit(game_font.render(debug, False, Colors.GREEN), (object.body.pos.array()))
         
@@ -105,8 +114,7 @@ test_object = DisplayObject(
             100, 
             100
         ),
-        dir = 0,
-        velocity = 0
+        mass=100
     )
 )
 
@@ -115,9 +123,7 @@ test_object_2 = DisplayObject(
         Vec2(
             500, 
             100
-        ),
-        dir = 0,
-        velocity = 0
+        )
     )
 )
 
@@ -141,6 +147,15 @@ while True:
     global_scene.tick()
     for object in global_scene.objects:
         body = object.body
-        pygame.draw.circle(window, (255, 255, 255), (body.pos.x, body.pos.y), body.mass * 10)
+        pygame.draw.circle(
+            window, 
+            (
+                int(object.body.mass / global_scene.biggest_mass) * 200, 0, 0), 
+            (
+                body.pos.x, 
+                body.pos.y
+            ), 
+            15
+        )
     
     pygame.display.flip()
